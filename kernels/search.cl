@@ -117,3 +117,42 @@ __kernel void derive_at(ulong base, uint count, __global uchar *out){
   uchar h[32]; keccak256(ser+1,64,h);
   for(int i=0;i<20;i++) out[gid*20+i]=h[12+i];
 }
+
+/* ===== two-stage pipeline (optimization): isolate pbkdf2 from secp256k1 =====
+ * stage1: unrank + BIP39 checksum + pbkdf2 -> compact (atomic) list of
+ *         {seed, index} for checksum-valid candidates. Light on registers ->
+ *         high occupancy for the bulk sha512 work.
+ * stage2: seed -> m/44'/60'/0'/0/0 -> keccak -> compare. Heavy (secp256k1) but
+ *         runs only on the ~1/16 valid candidates, with no warp divergence. */
+__kernel void stage1(ulong base, uint count, __global uchar *seeds,
+                     __global ulong *idxs, __global uint *counter, uint cap){
+  uint gid=get_global_id(0); if(gid>=count) return;
+  ulong idx=base+gid;
+  ushort ids[12]; index_to_ids(idx,ids);
+  if(!checksum_ok(ids)) return;
+  uint slot=atomic_inc(counter);
+  if(slot>=cap) return;
+  uchar mn[128]; int mnlen=build_mnemonic(ids,mn);
+  uchar seed[64]; pbkdf2_seed(mn,mnlen,seed);
+  __global uchar *dst=seeds+(ulong)slot*64;
+  for(int i=0;i<64;i++) dst[i]=seed[i];
+  idxs[slot]=idx;
+}
+__kernel void stage2(uint n, __global const uchar *seeds, __global const ulong *idxs,
+                     __global const uchar *target20, __global long *hit){
+  uint gid=get_global_id(0); if(gid>=n) return;
+  uchar seed[64]; __global const uchar *src=seeds+(ulong)gid*64;
+  for(int i=0;i<64;i++) seed[i]=src[i];
+  extended_private_key_t master; new_master_from_seed(0,seed,&master);
+  extended_private_key_t a,b,c,d,e;
+  hardened_private_child_from_private(&master,&a,44);
+  hardened_private_child_from_private(&a,&b,60);
+  hardened_private_child_from_private(&b,&c,0);
+  normal_private_child_from_private(&c,&d,0);
+  normal_private_child_from_private(&d,&e,0);
+  extended_public_key_t pub; public_from_private(&e,&pub);
+  uchar ser[65]; uncompressed_public_key(&pub,ser);
+  uchar h[32]; keccak256(ser+1,64,h);
+  bool m=true; for(int i=0;i<20;i++) if(h[12+i]!=target20[i]){m=false;break;}
+  if(m) *hit=(long)idxs[gid];
+}
