@@ -465,11 +465,13 @@ static inline int bip32_derive_child_impl(
         if (parent->is_private) {
             Scalar sk;
             scalar_from_bytes_impl(parent->key, &sk);
-            // BUG-M2 FIX: use CT generator mul — private key is secret.
-            // scalar_mul_generator_impl (windowed) leaks key bits via timing.
-            CTJacobianPoint P_ct;
-            ct_generator_mul_impl(&sk, &P_ct);
-            JacobianPoint P = ct_point_to_jacobian(&P_ct);
+            // SEARCH-ENGINE FIX: the CT GLV generator-mul (ct_generator_mul_impl)
+            // produced a wrong parent pubkey on the portable fallback path, which
+            // corrupted every normal-child key. This is a brute-force search with
+            // no timing adversary, so use the windowed scalar_mul_generator_impl
+            // (proven against known privkey->address vectors; also faster).
+            JacobianPoint P;
+            scalar_mul_generator_impl(&P, &sk);
             point_to_compressed_impl(&P, data);
         } else {
             for (int i = 0; i < 33; i++) data[i] = parent->key[i];
