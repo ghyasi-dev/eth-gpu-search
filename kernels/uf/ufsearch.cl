@@ -80,16 +80,40 @@ static int build_mnemonic(ushort ids[12], uchar *out){
     ushort id=ids[w]; int off=WL_OFF[id],len=WL_OFF[id+1]-off;
     for(int c=0;c<len;c++) out[p++]=WL_BYTES[off+c]; } return p;
 }
-/* One SHA-512 block continuing from a precomputed 128-byte-prefix midstate.
-   msg (<=111 bytes) is the only remaining data; append pad + 128-bit length. */
+/* Bare-array SHA-512 compression (no SHA512Ctx): h[8] += compress(block).
+   Mirrors the standalone C model proven bit-exact against reference seeds, and
+   keeps the 128-byte ctx buffer out of the PBKDF2 hot path (extra occupancy). */
+__constant ulong SHA512_IV8[8]={
+  0x6a09e667f3bcc908UL,0xbb67ae8584caa73bUL,0x3c6ef372fe94f82bUL,0xa54ff53a5f1d36f1UL,
+  0x510e527fade682d1UL,0x9b05688c2b3e6c1fUL,0x1f83d9abfb41bd6bUL,0x5be0cd19137e2179UL};
+static void sha512_block(ulong h[8], const uchar block[128]){
+  ulong w[16];
+  for(int i=0;i<16;i++){ w[i]=0; for(int j=0;j<8;j++) w[i]=(w[i]<<8)|(ulong)block[i*8+j]; }
+  ulong a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
+  for(int i=0;i<80;i++){
+    ulong wi;
+    if(i<16){ wi=w[i]; }
+    else{ ulong w15=w[(i-15)&15], w2=w[(i-2)&15];
+      ulong s0=sha512_rotr(w15,1)^sha512_rotr(w15,8)^(w15>>7);
+      ulong s1=sha512_rotr(w2,19)^sha512_rotr(w2,61)^(w2>>6);
+      wi=w[i&15]=w[i&15]+s0+w[(i-7)&15]+s1; }
+    ulong S1=sha512_rotr(e,14)^sha512_rotr(e,18)^sha512_rotr(e,41);
+    ulong ch=(e&f)^(~e&g); ulong t1=hh+S1+ch+SHA512_K[i]+wi;
+    ulong S0=sha512_rotr(a,28)^sha512_rotr(a,34)^sha512_rotr(a,39);
+    ulong maj=(a&b)^(a&c)^(b&c); ulong t2=S0+maj;
+    hh=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
+  }
+  h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=hh;
+}
+/* One SHA-512 block continuing from a precomputed 128-byte-prefix midstate. */
 static void sha512_from_mid(const ulong mid[8], const uchar* msg, int mlen, uchar out[64]){
   uchar blk[128]; for(int i=0;i<128;i++) blk[i]=0;
   for(int i=0;i<mlen;i++) blk[i]=msg[i];
   blk[mlen]=0x80; ulong bits=(ulong)(128+mlen)*8;
   for(int i=0;i<8;i++) blk[120+i]=(uchar)(bits>>(56-8*i));
-  SHA512Ctx c; for(int i=0;i<8;i++) c.h[i]=mid[i];
-  sha512_compress(&c, blk);
-  for(int i=0;i<8;i++) for(int j=0;j<8;j++) out[8*i+j]=(uchar)(c.h[i]>>(56-8*j));
+  ulong h[8]; for(int i=0;i<8;i++) h[i]=mid[i];
+  sha512_block(h, blk);
+  for(int i=0;i<8;i++) for(int j=0;j<8;j++) out[8*i+j]=(uchar)(h[i]>>(56-8*j));
 }
 /* PBKDF2-HMAC-SHA512, 2048 iters, salt "mnemonic" (BIP39) -> 64-byte seed.
    SPEED: precompute the HMAC ipad/opad midstates once (key = mnemonic, constant
@@ -98,9 +122,9 @@ static void sha512_from_mid(const ulong mid[8], const uchar* msg, int mlen, ucha
 static void pbkdf2_seed(uchar *pwd,int pwdLen,uchar seed[64]){
   ulong ih[8],oh[8]; uchar pad[128];
   for(int i=0;i<128;i++){ uchar k=(i<pwdLen)?pwd[i]:0; pad[i]=k^0x36; }
-  { SHA512Ctx c; sha512_init(&c); sha512_compress(&c,pad); for(int i=0;i<8;i++) ih[i]=c.h[i]; }
+  for(int i=0;i<8;i++) ih[i]=SHA512_IV8[i]; sha512_block(ih,pad);
   for(int i=0;i<128;i++){ uchar k=(i<pwdLen)?pwd[i]:0; pad[i]=k^0x5c; }
-  { SHA512Ctx c; sha512_init(&c); sha512_compress(&c,pad); for(int i=0;i<8;i++) oh[i]=c.h[i]; }
+  for(int i=0;i<8;i++) oh[i]=SHA512_IV8[i]; sha512_block(oh,pad);
   uchar salt[12]={'m','n','e','m','o','n','i','c',0,0,0,1};
   uchar U[64],T[64],inner[64];
   sha512_from_mid(ih,salt,12,inner); sha512_from_mid(oh,inner,64,U);
