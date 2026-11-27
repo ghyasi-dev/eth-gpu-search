@@ -80,12 +80,32 @@ static int build_mnemonic(ushort ids[12], uchar *out){
     ushort id=ids[w]; int off=WL_OFF[id],len=WL_OFF[id+1]-off;
     for(int c=0;c<len;c++) out[p++]=WL_BYTES[off+c]; } return p;
 }
-/* PBKDF2-HMAC-SHA512, 2048 iters, salt "mnemonic" (BIP39) -> 64-byte seed */
+/* One SHA-512 block continuing from a precomputed 128-byte-prefix midstate.
+   msg (<=111 bytes) is the only remaining data; append pad + 128-bit length. */
+static void sha512_from_mid(const ulong mid[8], const uchar* msg, int mlen, uchar out[64]){
+  uchar blk[128]; for(int i=0;i<128;i++) blk[i]=0;
+  for(int i=0;i<mlen;i++) blk[i]=msg[i];
+  blk[mlen]=0x80; ulong bits=(ulong)(128+mlen)*8;
+  for(int i=0;i<8;i++) blk[120+i]=(uchar)(bits>>(56-8*i));
+  SHA512Ctx c; for(int i=0;i<8;i++) c.h[i]=mid[i];
+  sha512_compress(&c, blk);
+  for(int i=0;i<8;i++) for(int j=0;j<8;j++) out[8*i+j]=(uchar)(c.h[i]>>(56-8*j));
+}
+/* PBKDF2-HMAC-SHA512, 2048 iters, salt "mnemonic" (BIP39) -> 64-byte seed.
+   SPEED: precompute the HMAC ipad/opad midstates once (key = mnemonic, constant
+   across all iterations), so each iteration costs 2 SHA-512 blocks instead of 4
+   (~2x on the dominant PBKDF2 cost). Verified bit-exact vs reference seeds. */
 static void pbkdf2_seed(uchar *pwd,int pwdLen,uchar seed[64]){
+  ulong ih[8],oh[8]; uchar pad[128];
+  for(int i=0;i<128;i++){ uchar k=(i<pwdLen)?pwd[i]:0; pad[i]=k^0x36; }
+  { SHA512Ctx c; sha512_init(&c); sha512_compress(&c,pad); for(int i=0;i<8;i++) ih[i]=c.h[i]; }
+  for(int i=0;i<128;i++){ uchar k=(i<pwdLen)?pwd[i]:0; pad[i]=k^0x5c; }
+  { SHA512Ctx c; sha512_init(&c); sha512_compress(&c,pad); for(int i=0;i<8;i++) oh[i]=c.h[i]; }
   uchar salt[12]={'m','n','e','m','o','n','i','c',0,0,0,1};
-  uchar U[64],T[64]; hmac_sha512_impl(pwd,pwdLen,salt,12,U);
+  uchar U[64],T[64],inner[64];
+  sha512_from_mid(ih,salt,12,inner); sha512_from_mid(oh,inner,64,U);
   for(int i=0;i<64;i++) T[i]=U[i];
-  for(int it=1;it<2048;it++){ hmac_sha512_impl(pwd,pwdLen,U,64,U); for(int i=0;i<64;i++) T[i]^=U[i]; }
+  for(int it=1;it<2048;it++){ sha512_from_mid(ih,U,64,inner); sha512_from_mid(oh,inner,64,U); for(int i=0;i<64;i++) T[i]^=U[i]; }
   for(int i=0;i<64;i++) seed[i]=T[i];
 }
 
