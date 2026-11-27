@@ -13,10 +13,12 @@ apt-get update -qq && apt-get install -y -qq ocl-icd-opencl-dev clinfo build-ess
 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader || true
 
 B="$HERE/build"
-# Preserve an existing checkpoint across rebuilds (resume support)
+# Preserve checkpoint AND the cached device binary across rebuilds (instant resume)
 CK=""; [ -f "$B/checkpoint.txt" ] && CK="$(cat "$B/checkpoint.txt")"
-echo "== flat build dir (resume index: ${CK:-0}) =="
+KBIN=""; [ -f "$B/kernel.bin" ] && { cp "$B/kernel.bin" /tmp/kernel.bin.keep && KBIN=1; }
+echo "== flat build dir (resume index: ${CK:-0}, cached kernel: ${KBIN:-no}) =="
 rm -rf "$B"; mkdir -p "$B"
+[ -n "$KBIN" ] && cp /tmp/kernel.bin.keep "$B/kernel.bin"
 cp "$HERE"/kernels/uf/*.cl "$B"/
 [ -f "$HERE/english.txt" ] || curl -sL https://raw.githubusercontent.com/bitcoin/bips/master/bip-0039/english.txt -o "$HERE/english.txt"
 cp "$HERE/english.txt" "$B"/
@@ -52,4 +54,12 @@ else echo "VALIDATE_FAIL — not launching search"; diff gpu50.txt "$HERE/expect
 echo "== LAUNCH resumable search (batch ${BATCH}M, checkpoint.txt, status.json) =="
 nohup ./ufsearch checkpoint.txt "$BATCH" > search.log 2>&1 &
 echo "search pid $!  (tail $B/search.log ; cat $B/status.json)"
+
+echo "== LAUNCH dashboard HTTP server on :8888 =="
+cp "$HERE/dashboard.html" "$B"/ 2>/dev/null || true
+# seed a status.json so the page has data instantly
+[ -f status.json ] || echo '{"index":0,"total":94443148800,"pct":0,"rate":0,"elapsed":0,"eta":0,"found":null}' > status.json
+pkill -f 'http.server 8888' 2>/dev/null || true
+nohup python3 -m http.server 8888 --bind 0.0.0.0 > httpd.log 2>&1 &
+echo "dashboard pid $!  ->  /dashboard.html on port 8888"
 sleep 2; head -3 search.log 2>/dev/null || true

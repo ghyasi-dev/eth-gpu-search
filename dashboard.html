@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ETH Seed Search — Live</title>
+<style>
+  :root{--bg:#0b0e14;--card:#141925;--line:#222a3a;--txt:#e6edf3;--mut:#8aa0b6;--accent:#4ade80;--warn:#fbbf24;--hit:#f87171}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;padding:24px}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:18px;margin:0 0 2px;font-weight:650}.sub{color:var(--mut);font-size:13px;margin-bottom:20px}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+  .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+  .v small{font-size:14px;color:var(--mut);font-weight:500}
+  .bar{height:14px;background:#0b0e14;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:4px 0 6px}
+  .fill{height:100%;background:linear-gradient(90deg,#22c55e,#4ade80);width:0%;transition:width .6s}
+  .status{display:inline-flex;align-items:center;gap:8px;font-weight:650}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 rgba(74,222,128,.6);animation:p 1.6s infinite}
+  @keyframes p{0%{box-shadow:0 0 0 0 rgba(74,222,128,.5)}70%{box-shadow:0 0 0 10px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+  .hit{background:var(--hit)!important;animation:none}.foot{color:var(--mut);font-size:12px;margin-top:16px}
+  .banner{display:none;background:#14532d;border:1px solid var(--accent);color:#bbf7d0;padding:14px 16px;border-radius:12px;margin-bottom:16px;font-weight:650}
+  code{background:#0b0e14;padding:1px 6px;border-radius:5px;color:#cbd5e1}
+</style></head><body><div class="wrap">
+  <h1>ETH Seed Search &mdash; Guntis Vitolins 10 ETH</h1>
+  <div class="sub">Tier&nbsp;1 &mdash; 6 video / 6 blog &middot; target <code>0x9C2F44EF&hellip;140CaF</code></div>
+  <div class="banner" id="banner"></div>
+  <div class="grid">
+    <div class="card"><div class="k">Status</div><div class="v"><span class="status"><span class="dot" id="dot"></span><span id="st">&hellip;</span></span></div></div>
+    <div class="card"><div class="k">Speed</div><div class="v" id="rate">&mdash;<small> /sec</small></div></div>
+  </div>
+  <div class="card" style="margin-bottom:18px">
+    <div class="k">Progress</div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="v" id="pct">&mdash;<small id="counts"></small></div>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="k">Elapsed</div><div class="v" id="elapsed">&mdash;</div></div>
+    <div class="card"><div class="k">ETA (full space)</div><div class="v" id="eta">&mdash;</div></div>
+  </div>
+  <div class="foot">Auto-refreshes every 3s &middot; checkpointed &amp; resumable &middot; stops automatically on a match. Last update: <span id="ts">&mdash;</span></div>
+</div>
+<script>
+const fmt=n=>n.toLocaleString('en-US');
+const dur=s=>{s=Math.max(0,Math.round(s));const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+'d ':'')+(h||d?h+'h ':'')+m+'m';};
+async function tick(){
+  try{
+    const r=await fetch('status.json?t='+Date.now(),{cache:'no-store'});
+    const d=await r.json();
+    const found=d.found!==null&&d.found!==undefined;
+    document.getElementById('rate').innerHTML=fmt(Math.round(d.rate))+'<small> /sec</small>';
+    document.getElementById('pct').innerHTML=d.pct.toFixed(4)+'%<small id="counts"> &nbsp;'+fmt(d.index)+' / '+fmt(d.total)+'</small>';
+    document.getElementById('fill').style.width=Math.min(100,d.pct)+'%';
+    document.getElementById('elapsed').textContent=dur(d.elapsed);
+    document.getElementById('eta').textContent=found?'—':dur(d.eta);
+    document.getElementById('ts').textContent=new Date().toLocaleTimeString();
+    const st=document.getElementById('st'),dot=document.getElementById('dot'),b=document.getElementById('banner');
+    if(found){st.textContent='FOUND';dot.classList.add('hit');b.style.display='block';
+      b.innerHTML='🎯 SEED FOUND at index '+fmt(d.found)+' — check HIT.txt on the pod.';}
+    else{st.textContent='SEARCHING';}
+  }catch(e){document.getElementById('st').textContent='connecting…';}
+}
+tick();setInterval(tick,3000);
+</script></body></html>
