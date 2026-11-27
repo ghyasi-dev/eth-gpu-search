@@ -91,14 +91,16 @@ static void pbkdf2_seed(uchar *pwd,int pwdLen,uchar seed[64]){
 
 /* seed -> m/44'/60'/0'/0/0 -> 20-byte ETH address. returns 0 on derivation failure. */
 static int derive_eth_address(uchar seed[64], uchar addr[20]){
-  ExtendedKeyOCL m,a,b,c,d,leaf;
-  if(!bip32_master_key_impl(seed,64,&m))        return 0;
-  if(!bip32_derive_hardened_impl(&m,44,&a))     return 0;
-  if(!bip32_derive_hardened_impl(&a,60,&b))     return 0;
-  if(!bip32_derive_hardened_impl(&b,0,&c))      return 0;
-  if(!bip32_derive_normal_impl(&c,0,&d))        return 0;
-  if(!bip32_derive_normal_impl(&d,0,&leaf))     return 0;
-  Scalar sk; scalar_from_bytes_impl(leaf.key,&sk);
+  /* OCCUPANCY FIX: ping-pong 2 structs (k0,k1) instead of 6 live keys.
+     parent != child each step, so in-place chaining is safe. leaf ends in k1. */
+  ExtendedKeyOCL k0,k1;
+  if(!bip32_master_key_impl(seed,64,&k0))        return 0;  /* m          -> k0 */
+  if(!bip32_derive_hardened_impl(&k0,44,&k1))    return 0;  /* m/44'      -> k1 */
+  if(!bip32_derive_hardened_impl(&k1,60,&k0))    return 0;  /* .../60'    -> k0 */
+  if(!bip32_derive_hardened_impl(&k0,0,&k1))     return 0;  /* .../0'     -> k1 */
+  if(!bip32_derive_normal_impl(&k1,0,&k0))       return 0;  /* .../0      -> k0 */
+  if(!bip32_derive_normal_impl(&k0,0,&k1))       return 0;  /* .../0/0    -> k1 (leaf) */
+  Scalar sk; scalar_from_bytes_impl(k1.key,&sk);
   JacobianPoint P; scalar_mul_generator_impl(&P,&sk);
   FieldElement ax,ay; jacobian_to_affine_impl(&P,&ax,&ay);
   uchar xy[64]; field_to_bytes_impl(&ax,xy); field_to_bytes_impl(&ay,xy+32);

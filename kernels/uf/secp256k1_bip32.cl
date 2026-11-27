@@ -65,25 +65,32 @@ typedef struct {
 } SHA512Ctx;
 
 static inline void sha512_compress(SHA512Ctx* ctx, const uchar block[128]) {
-    ulong w[80];
+    /* OCCUPANCY FIX: 16-word rolling message schedule (was ulong w[80] = 640B
+     * per call, in the PBKDF2 hot loop -> killed occupancy). Now 128B. */
+    ulong w[16];
     for (int i = 0; i < 16; i++) {
         w[i] = 0;
         for (int j = 0; j < 8; j++)
             w[i] = (w[i] << 8) | (ulong)block[i * 8 + j];
-    }
-    for (int i = 16; i < 80; i++) {
-        ulong s0 = sha512_rotr(w[i-15], 1) ^ sha512_rotr(w[i-15], 8) ^ (w[i-15] >> 7);
-        ulong s1 = sha512_rotr(w[i-2], 19) ^ sha512_rotr(w[i-2], 61) ^ (w[i-2] >> 6);
-        w[i] = w[i-16] + s0 + w[i-7] + s1;
     }
 
     ulong a = ctx->h[0], b = ctx->h[1], c = ctx->h[2], d = ctx->h[3];
     ulong e = ctx->h[4], f = ctx->h[5], g = ctx->h[6], hh = ctx->h[7];
 
     for (int i = 0; i < 80; i++) {
+        ulong wi;
+        if (i < 16) {
+            wi = w[i];
+        } else {
+            ulong w15 = w[(i - 15) & 15];
+            ulong w2  = w[(i - 2) & 15];
+            ulong s0 = sha512_rotr(w15, 1) ^ sha512_rotr(w15, 8) ^ (w15 >> 7);
+            ulong s1 = sha512_rotr(w2, 19) ^ sha512_rotr(w2, 61) ^ (w2 >> 6);
+            wi = w[i & 15] = w[i & 15] + s0 + w[(i - 7) & 15] + s1;
+        }
         ulong S1 = sha512_rotr(e, 14) ^ sha512_rotr(e, 18) ^ sha512_rotr(e, 41);
         ulong ch = (e & f) ^ (~e & g);
-        ulong t1 = hh + S1 + ch + SHA512_K[i] + w[i];
+        ulong t1 = hh + S1 + ch + SHA512_K[i] + wi;
         ulong S0 = sha512_rotr(a, 28) ^ sha512_rotr(a, 34) ^ sha512_rotr(a, 39);
         ulong maj = (a & b) ^ (a & c) ^ (b & c);
         ulong t2 = S0 + maj;
