@@ -119,7 +119,7 @@ static void sha512_from_mid(const ulong mid[8], const uchar* msg, int mlen, ucha
    SPEED: precompute the HMAC ipad/opad midstates once (key = mnemonic, constant
    across all iterations), so each iteration costs 2 SHA-512 blocks instead of 4
    (~2x on the dominant PBKDF2 cost). Verified bit-exact vs reference seeds. */
-static void pbkdf2_seed(uchar *pwd,int pwdLen,uchar seed[64]){
+__attribute__((noinline)) static void pbkdf2_seed(uchar *pwd,int pwdLen,uchar seed[64]){
   ulong ih[8],oh[8]; uchar pad[128];
   for(int i=0;i<128;i++){ uchar k=(i<pwdLen)?pwd[i]:0; pad[i]=k^0x36; }
   for(int i=0;i<8;i++) ih[i]=SHA512_IV8[i]; sha512_block(ih,pad);
@@ -134,7 +134,7 @@ static void pbkdf2_seed(uchar *pwd,int pwdLen,uchar seed[64]){
 }
 
 /* seed -> m/44'/60'/0'/0/0 -> 20-byte ETH address. returns 0 on derivation failure. */
-static int derive_eth_address(uchar seed[64], uchar addr[20]){
+__attribute__((noinline)) static int derive_eth_address(uchar seed[64], uchar addr[20]){
   /* OCCUPANCY FIX: ping-pong 2 structs (k0,k1) instead of 6 live keys.
      parent != child each step, so in-place chaining is safe. leaf ends in k1. */
   ExtendedKeyOCL k0,k1;
