@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "ufbuild.h"
 
 /* Tier-1 space size (must match search.py: 715*364*9!) */
 static const uint64_t N_TOTAL = 94443148800ULL;
@@ -50,13 +51,7 @@ int main(int argc,char**argv){
 
   cl_int e; cl_context ctx=clCreateContext(0,1,&dev,0,0,&e); CK(e);
   cl_command_queue q=clCreateCommandQueue(ctx,dev,0,&e); CK(e);
-  size_t srclen; char *src=slurp("ufsearch.cl",&srclen);
-  cl_program prog=clCreateProgramWithSource(ctx,1,(const char**)&src,&srclen,&e); CK(e);
-  if(clBuildProgram(prog,1,&dev,BUILDOPTS,0,0)!=CL_SUCCESS){
-    size_t ln; clGetProgramBuildInfo(prog,dev,CL_PROGRAM_BUILD_LOG,0,0,&ln);
-    char *log=malloc(ln); clGetProgramBuildInfo(prog,dev,CL_PROGRAM_BUILD_LOG,ln,log,0);
-    fprintf(stderr,"BUILD LOG:\n%s\n",log); exit(1);
-  }
+  cl_program prog=uf_build_program(ctx,dev);
   cl_kernel k=clCreateKernel(prog,"search",&e); CK(e);
 
   cl_mem d_target=clCreateBuffer(ctx,CL_MEM_READ_ONLY|CL_MEM_COPY_HOST_PTR,20,(void*)TARGET,&e); CK(e);

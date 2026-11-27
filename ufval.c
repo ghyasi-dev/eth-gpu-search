@@ -9,19 +9,15 @@
 #endif
 #include <stdio.h>
 #include <stdlib.h>
-static const char *BUILDOPTS="-cl-std=CL1.2 -cl-fast-relaxed-math -cl-mad-enable -I .";
+#include "ufbuild.h"
 int main(int argc,char**argv){
   unsigned N = argc>1?atoi(argv[1]):256;
   cl_platform_id p; cl_device_id d; clGetPlatformIDs(1,&p,0);
   if(clGetDeviceIDs(p,CL_DEVICE_TYPE_GPU,1,&d,0)!=CL_SUCCESS) clGetDeviceIDs(p,CL_DEVICE_TYPE_CPU,1,&d,0);
   char dn[256]; clGetDeviceInfo(d,CL_DEVICE_NAME,sizeof dn,dn,0); fprintf(stderr,"device: %s\n",dn);
-  FILE*f=fopen("ufsearch.cl","rb"); if(!f){perror("ufsearch.cl");return 1;}
-  fseek(f,0,SEEK_END); long s=ftell(f); fseek(f,0,SEEK_SET);
-  char*src=malloc(s+1); fread(src,1,s,f); src[s]=0; fclose(f);
   cl_int e; cl_context c=clCreateContext(0,1,&d,0,0,&e);
   cl_command_queue q=clCreateCommandQueue(c,d,0,&e);
-  cl_program pr=clCreateProgramWithSource(c,1,(const char**)&src,0,&e);
-  if(clBuildProgram(pr,1,&d,BUILDOPTS,0,0)!=CL_SUCCESS){ size_t ln; clGetProgramBuildInfo(pr,d,CL_PROGRAM_BUILD_LOG,0,0,&ln); char*l=malloc(ln); clGetProgramBuildInfo(pr,d,CL_PROGRAM_BUILD_LOG,ln,l,0); fprintf(stderr,"BUILD LOG:\n%s\n",l); return 1; }
+  cl_program pr=uf_build_program(c,d);
   cl_kernel k=clCreateKernel(pr,"derive_at",&e); if(e!=CL_SUCCESS){fprintf(stderr,"kernel err %d\n",e);return 1;}
   cl_mem out=clCreateBuffer(c,CL_MEM_WRITE_ONLY,N*20,0,&e);
   cl_ulong base=argc>2?strtoull(argv[2],0,10):0;

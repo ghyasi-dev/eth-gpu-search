@@ -38,9 +38,9 @@ echo "== VALIDATE (GPU vs oracle, 50 phrases) =="
 if diff -q gpu50.txt "$HERE/expected50.txt" >/dev/null; then echo "VALIDATE_OK";
 else echo "VALIDATE_FAIL"; diff gpu50.txt "$HERE/expected50.txt" | head -20; fi
 
-echo "== BENCHMARK (full-derivation throughput) =="
-./ufbench 1000000 || true
-./ufbench 4000000 || true
-./ufbench 4000000 64 || true
-./ufbench 4000000 0 256 || true
+echo "== BENCHMARK (search-kernel throughput; kernel.bin cached by VALIDATE step) =="
+./ufbench 2000000 || true
+./ufbench 8000000 || true
+./ufbench 32000000 || true
+./ufbench 32000000 256 || true
 echo "== DONE =="
