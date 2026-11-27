@@ -30,13 +30,15 @@ PY
 echo "== build (reads ufsearch.cl, -I .) =="
 cc -O3 -o "$B/ufval"  "$HERE/ufval.c"  -lOpenCL
 cc -O3 -o "$B/ufbench" "$HERE/ufbench.c" -lOpenCL
+cc -O3 -o "$B/ufseed" "$HERE/ufseed.c" -lOpenCL
 cc -O3 -o "$B/ufsearch" "$HERE/ufhost.c" -lOpenCL
 
 cd "$B"
 echo "== VALIDATE (GPU vs oracle, 50 phrases) =="
 ./ufval 50 0 | awk '{print $1,$2}' > gpu50.txt
 if diff -q gpu50.txt "$HERE/expected50.txt" >/dev/null; then echo "VALIDATE_OK";
-else echo "VALIDATE_FAIL"; diff gpu50.txt "$HERE/expected50.txt" | head -20; fi
+else echo "VALIDATE_FAIL"; diff gpu50.txt "$HERE/expected50.txt" | head -20;
+  echo "== SEED DIAG (index 0 should start dfc14c7d3c84103e) =="; ./ufseed 2 0; fi
 
 echo "== BENCHMARK (search-kernel throughput; kernel.bin cached by VALIDATE step) =="
 ./ufbench 2000000 || true

@@ -164,6 +164,16 @@ __kernel void search(ulong base, uint count, __global const uchar *target20, __g
   if(mm) *hit=(long)idx;
 }
 
+/* diagnostic: dump the 64-byte PBKDF2 seed per index */
+__kernel void dump_seed(ulong base, uint count, __global uchar *out){
+  uint gid=get_global_id(0); if(gid>=count) return;
+  ulong idx=base+gid;
+  ushort ids[12]; index_to_ids(idx,ids);
+  uchar mn[128]; int mnlen=build_mnemonic(ids,mn);
+  uchar seed[64]; pbkdf2_seed(mn,mnlen,seed);
+  for(int i=0;i<64;i++) out[gid*64+i]=seed[i];
+}
+
 /* validation kernel: derive address at each index (no checksum skip) */
 __kernel void derive_at(ulong base, uint count, __global uchar *out){
   uint gid=get_global_id(0); if(gid>=count) return;
