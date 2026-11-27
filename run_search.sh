@@ -6,6 +6,7 @@
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BATCH="${1:-16}"
+RESUME="${2:-}"   # optional starting index, to resume on a fresh pod (no volume)
 echo "== deps =="
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq && apt-get install -y -qq ocl-icd-opencl-dev clinfo build-essential curl python3 >/dev/null
@@ -31,6 +32,12 @@ o=["#ifndef WORDLIST_CL","#define WORDLIST_CL","#define WL_N 2048",f"#define WL_
 b.joinpath("wordlist.cl").write_text("\n".join(o)+"\n"); print("wordlist.cl ok")
 PY
 [ -n "$CK" ] && echo "$CK" > "$B/checkpoint.txt"
+# explicit resume index (fresh pod with no prior build dir) wins if higher
+if [ -n "$RESUME" ]; then
+  cur="$(cat "$B/checkpoint.txt" 2>/dev/null || echo 0)"
+  if [ "$RESUME" -gt "${cur:-0}" ] 2>/dev/null; then echo "$RESUME" > "$B/checkpoint.txt"; fi
+  echo "resume index set to $(cat "$B/checkpoint.txt")"
+fi
 
 echo "== build =="
 cc -O3 -o "$B/ufval"    "$HERE/ufval.c"  -lOpenCL
